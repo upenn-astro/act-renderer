@@ -1,3 +1,27 @@
+"""
+tone_curve.py
+-------------
+HSV-based false-color rendering pipeline for ACT multifrequency CMB maps.
+
+Encodes three frequency bands into a single image using the HSV color model:
+  H (Hue)        = spectral index derived from the f220-f090 difference,
+                   mapped through a blue->orange gradient and converted to
+                   a hue angle via RGB->HSV extraction
+  S (Saturation) = f090 signal strength passed through a sigmoid tone curve,
+                   so stronger emission regions appear more vivid
+  V (Value)      = f150 brightness passed through a piecewise log tone curve,
+                   with a low-intensity boost profile applied to lift CMB detail
+
+The pipeline converts HSV->RGB in float space and saves as a 16-bit TIFF.
+Diagnostic functions are included for histogram analysis, 3D phase space
+scatter plots, and transfer curve visualization.
+
+Key parameters:
+  T_low, T_high, T_sat -- tone curve black/threshold/white points (µK)
+  V_cmb                -- 16-bit output anchor at the T_high boundary
+  n                    -- log compression scaling factor
+"""
+
 from matplotlib.colors import rgb_to_hsv
 from matplotlib.pylab import norm
 import numpy as np
@@ -8,13 +32,9 @@ import tifffile
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 
-
-
 map_090 = np.squeeze(np.load("act_dr4dr6_coadd_AA_daynight_f090_map_small.npy"))  # Remove any singleton dimensions to get a 2D array
 map_150 = np.squeeze(np.load("act_dr4dr6_coadd_AA_daynight_f150_map_small.npy"))
 map_220 = np.squeeze(np.load("act-planck_dr6.02_coadd_AA_daynight_f220_map_small.npy"))
-
-
 
 T_low = -500     # Black point
 T_high = 150.0      # Threshold boundary

@@ -1,3 +1,28 @@
+"""
+split_tone_curve.py
+-------------------
+Memory-mapped HD HSV rendering pipeline for full-resolution ACT CMB maps.
+
+An extended version of tone_curve.py designed to handle very large maps that
+exceed available RAM. Uses numpy memory-mapped files as disk-backed scratch
+arrays so each channel (H, S, V) is computed and flushed to disk independently
+before final assembly, avoiding the need to hold the full image in memory.
+
+Pipeline stages:
+  A. Hue    -- computed from smoothed f220-f090 difference via base_hue_calculation_from_diff()
+  B. Sat    -- computed from smoothed f090 via sigmoid tone_curve_s()
+  C. Value  -- computed from f150 in row chunks via log tone_curve_log() with
+               a piecewise brightness boost profile that lifts low-signal CMB regions
+  D. Assembly -- HSV chunks converted to RGB row-by-row and written to disk
+  E. Point source detection -- local contrast excess in the raw RGB map flags
+               compact bright sources, which are highlighted in hot pink
+
+Output: 16-bit RGB TIFF + lightweight 8-bit preview window.
+Temporary scratch files are automatically deleted after export.
+
+Diagnostic functions: scatter_3D_colored(), histogram_analysis(), plot_transfer_curves()
+"""
+
 import os
 import gc
 import numpy as np

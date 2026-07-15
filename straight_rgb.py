@@ -1,3 +1,28 @@
+"""
+straight_rgb.py
+---------------
+Direct RGB rendering pipeline for ACT multifrequency CMB maps.
+
+Maps the three frequency bands directly to RGB color channels:
+  R = f090 (90 GHz)
+  G = f150 (150 GHz)
+  B = f220 (220 GHz)
+
+Each band is independently processed through a piecewise tone curve consisting
+of a smooth hyperbolic linear ramp up to T_high, followed by a logarithmic
+compression section up to T_sat. The hyperbolic smoothing (delta parameter)
+rounds off the sharp kink at zero to prevent pixel errors in negative-signal regions.
+
+Output is rendered as 8-bit RGB for display and saved as a TIFF.
+
+Key parameters:
+  T_low  -- black point (input value that maps to 0)
+  T_high -- threshold where linear section hands off to log compression
+  V_cmb  -- output brightness at the T_high boundary (16-bit scale)
+  T_sat  -- white point (input value that maps to MAX_VAL)
+  n      -- log compression scaling factor
+"""
+
 import numpy as np
 from PIL import Image
 import matplotlib.pyplot as plt
