@@ -1,0 +1,14 @@
+# Ignore raw data maps
+*.npy
+*.fits
+
+# Ignore final rendered master images
+*.tif
+*.tiff
+
+# Ignore Mac system files
+.DS_Store
+
+# Ignore common python cache files
+__pycache__/
+*.pyc
