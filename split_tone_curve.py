@@ -60,7 +60,12 @@ map_220 = np.load("act-planck_dr6.02_coadd_AA_daynight_f220_map_small.npy", mmap
 # --- Core Mathematical Functions ---
 
 def tone_curve_log(x):
-    
+    """
+    Piecewise log tone curve for brightness. Identical to tone_curve.py
+    but returns uint16 for the 16-bit HD pipeline.
+    See tone_curve.py for full parameter documentation.
+    """
+
     # Smooth hyperbolic alternative
     delta = 50.0  # Smoothing scale in µK (rounds off the sharp point around 0)
     x_smooth = np.sqrt(x**2 + delta**2) - delta
@@ -90,6 +95,11 @@ def tone_curve_log(x):
 
 
 def tone_curve_s(x, midpoint=200, steepness=0.005):
+    """
+    Sigmoid tone curve for saturation. Identical to tone_curve.py
+    but used within the memory-mapped HD pipeline.
+    See tone_curve.py for full parameter documentation.
+    """
     # Apply the hyperbolic smoothing here to prevent saturation kinking
     delta = 50.0  
     x_smooth = np.sqrt(x**2 + delta**2) - delta
@@ -99,6 +109,13 @@ def tone_curve_s(x, midpoint=200, steepness=0.005):
 
 
 def base_hue_calculation_from_diff(diff):
+    """
+    Converts a smoothed spectral difference map to a 16-bit hue channel.
+    Identical logic to tone_curve.py but called on pre-smoothed data in
+    the HD pipeline to avoid re-smoothing inside the function.
+    See tone_curve.py for full parameter documentation.
+    """
+
     mean_diff = np.mean(diff)
     hue_low  = mean_diff - 150
     hue_high =  1000  # Stretched to give the core a wider gradient range
@@ -139,6 +156,31 @@ def base_hue_calculation_from_diff(diff):
 # --- HD Memory-Mapped Processing Pipeline ---
 
 def hsv_processing_hd():
+    """
+    Memory-mapped HD rendering pipeline for full-resolution maps too large
+    to fit in RAM. Computes H, S, and V channels sequentially, flushing each
+    to a disk-backed numpy memmap before moving to the next, then assembles
+    the final RGB image in 2000-row chunks.
+
+    Step A — Hue:
+        Computes smoothed f220-f090 difference, passes through
+        base_hue_calculation_from_diff(), writes to temp_H.npy.
+
+    Step B — Saturation:
+        Passes smoothed f090 through tone_curve_s(), writes to temp_S.npy.
+
+    Step C — Value:
+        Passes f150 row chunks through tone_curve_log() with a piecewise
+        brightness boost profile. Writes to temp_V.npy.
+
+    Step D — Assembly:
+        Reads H/S/V chunks, converts HSV->RGB via hsv_to_rgb(), detects
+        point sources by local brightness excess in the raw RGB map, colors
+        them hot pink, and writes final RGB to res_rgb_out.npy.
+
+    Output: Saves small_res.tif as 16-bit RGB TIFF. Generates 8-bit preview.
+    Deletes all temp_*.npy scratch files on completion.
+    """
 
     height, width = map_150.shape
     print(f"-> Map Dimensions Verified: {height} x {width} pixels.")
@@ -260,6 +302,15 @@ def hsv_processing_hd():
 
 
 def scatter_3D_colored(num_points=10000):
+    """
+    3D phase space scatter plot of f090/f150/f220 colored by final HSV-derived
+    RGB values. Uses quadrature luminosity for V in this diagnostic context.
+    See tone_curve.py scatter_3D_colored() for full documentation.
+
+    Args:
+        num_points: Number of randomly sampled pixels to plot
+    """
+
     from matplotlib.colors import hsv_to_rgb
     plt.close('all')
 
@@ -317,6 +368,12 @@ def scatter_3D_colored(num_points=10000):
 
 
 def histogram_analysis():
+    """
+    Log-scale histograms of H, S, V channels in 16-bit units.
+    Uses quadrature luminosity for V in this diagnostic context.
+    See tone_curve.py histogram_analysis() for full documentation.
+    """
+
     plt.close('all')
 
     diff_smooth = gaussian_filter((map_220 - map_090).astype(np.float32), sigma=1.4)
@@ -363,6 +420,11 @@ def histogram_analysis():
 
 
 def plot_transfer_curves():
+    """
+    2x3 diagnostic grid of channel maps and transfer curves.
+    See tone_curve.py plot_transfer_curves() for full documentation.
+    """
+    
     plt.close('all')
 
     x_hue = np.linspace(-500, 1000, 1000)      

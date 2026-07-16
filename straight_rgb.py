@@ -52,6 +52,22 @@ map_220_smooth = gaussian_filter(map_220.astype(np.float32), sigma=sigma_val)
 # --- Core Mathematical Function ---
 
 def tone_curve_log(x):
+    """
+    Piecewise tone curve mapping raw telescope intensity (µK) to 16-bit output values.
+
+    Uses a smooth hyperbolic function (sqrt(x^2 + delta^2) - delta) instead of abs(x)
+    to round off the sharp discontinuity at zero, preventing pixel errors
+    in low-signal CMB regions. Below x_at_thresh the curve is a linear ramp from 0 to
+    V_cmb. Above x_at_thresh it switches to logarithmic compression up to MAX_VAL,
+    slowly bringing out the detail in bright galactic structures.
+
+    Args:
+        x: Input intensity array in µK (any shape, float32 recommended)
+
+    Returns:
+        Float array clipped to [0, MAX_VAL]. Caller converts to uint8/uint16.
+    """
+
     # Smooth hyperbolic alternative (Rounds off the sharp point around 0)
     delta = 50.0  
     x_smooth = np.sqrt(x**2 + delta**2) - delta
@@ -62,7 +78,7 @@ def tone_curve_log(x):
     # Dynamically calculate the exact threshold intersection point for x_smooth
     x_at_thresh = np.sqrt(T_high**2 + delta**2) - delta
     
-    # Smooth linear ramp out of 0 up to V_cmb anchor
+    # Smooth linear ramp out of 0 up to V_cmb anchor; 
     f_low = V_floor + ((V_cmb - V_floor) / x_at_thresh) * x_smooth
 
     # Logarithmic curve for intensities extending beyond the threshold
@@ -77,9 +93,16 @@ def tone_curve_log(x):
     # Clip to MAX_VAL to stop values from ever wrapping around past 65535
     return np.clip(out, 0, MAX_VAL)
 
-# --- Diagnostic Plotting Function ---
 
+# --- Diagnostic Plotting Function ---
 def plot_tone_curve():
+    """
+    Plot showing the shape of the active tone curve over the full
+    input range from T_low to T_sat. Marks T_high, V_cmb, and T_sat as
+    reference lines so the effect of each parameter is immediately visible.
+    Does not save to disk unless uncommented.
+    """
+
     print("Generating tone curve diagnostic plot...")
     # Generate an array of input intensities extending 10% past the saturation point
     x_vals = np.linspace(T_low, T_sat * 1.1, 2000)

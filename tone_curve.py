@@ -31,6 +31,7 @@ from scipy.ndimage import gaussian_filter
 import tifffile
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
+from matplotlib.colors import hsv_to_rgb
 
 map_090 = np.squeeze(np.load("act_dr4dr6_coadd_AA_daynight_f090_map_small.npy"))  # Remove any singleton dimensions to get a 2D array
 map_150 = np.squeeze(np.load("act_dr4dr6_coadd_AA_daynight_f150_map_small.npy"))
@@ -46,7 +47,13 @@ n = 0.05
 MAX_VAL = 65535  # 2^16 - 1
 
 def tone_curve_log(x):
-    # THE FIX: Replace np.abs(x) with a smooth hyperbolic alternative
+    """
+    Piecewise log tone curve for brightness (Value channel).
+    Maps raw f150 intensity (µK) to 16-bit output using a smooth hyperbolic
+    linear ramp below T_high and log compression above it.
+    Returns uint16 array clipped to [0, MAX_VAL].
+    """
+
     delta = 500.0  # Smoothing scale in µK (rounds off the sharp point around 0)
     x_smooth = np.sqrt(x**2 + delta**2) - delta
     x_smooth = np.clip(x_smooth, 0, T_sat)
@@ -72,7 +79,19 @@ def tone_curve_log(x):
 
 
 def tone_curve_s(x, midpoint=200, steepness=0.005):
-    # THE FIX: Apply the same hyperbolic smoothing here to prevent saturation kinking
+    """
+    Sigmoid tone curve for saturation.
+    Takes the absolute value of the input (via hyperbolic smoothing) and
+    maps it through a sigmoid so weak-signal CMB pixels get low saturation
+    and strong-signal pixels get high saturation.
+    Returns uint16 array clipped to [0, MAX_VAL].
+
+    Args:
+        x:          Input intensity array in µK
+        midpoint:   Input value (µK) at which saturation reaches 50% of MAX_VAL
+        steepness:  Controls how sharply saturation rises around the midpoint
+    """
+    # Apply the hyperbolic smoothing here to prevent saturation kinking
     delta = 100.0  
     x_smooth = np.sqrt(x**2 + delta**2) - delta
     
@@ -81,6 +100,12 @@ def tone_curve_s(x, midpoint=200, steepness=0.005):
 
 
 def plot_tone_curve():
+    """
+    Diagnostic plot overlaying both tone_curve_log and tone_curve_s on the
+    same axes, with vertical markers at zero, T_high, and T_sat.
+    Saves output to tone_curve_plot.png and displays interactively.
+    """
+
     plt.close('all')
     x_val = np.linspace(-1000, 15000, 10000)
     y_log = tone_curve_log(x_val.astype(np.float32)).astype(np.float64)
@@ -103,6 +128,22 @@ def plot_tone_curve():
 
 
 def base_hue_calculation_from_diff(diff):
+    """
+    Converts a difference map (f220 - f090) into a 16-bit hue channel.
+
+    Centers the input range on the mean difference so the gradient is balanced
+    around the typical CMB background. Maps the normalized difference through
+    a two-section RGB gradient (blue->white on the left, white->orange on the
+    right), then extracts only the H component via RGB->HSV conversion.
+    This ensures hue varies with spectral index while S and V remain
+    controlled by the telescope data.
+
+    Args:
+        diff: 2D float array of per-pixel (f220 - f090) differences in µK
+
+    Returns:
+        uint16 array of hue values in [0, MAX_VAL]
+    """
     mean_diff = np.mean(diff)
     hue_low  = mean_diff - 150
     hue_high =  1000  # Stretched to give the core a wider gradient range
@@ -139,11 +180,18 @@ def base_hue_calculation_from_diff(diff):
 
 
 def hsv_processing():
-    """H_channel = base_hue_calculation(map_220, map_090)
-    H_channel = np.uint8(gaussian_filter(H_channel.astype(np.float32), sigma=1.1))"""
-    """S_channel = tone_curve_s(map_090, midpoint=200, steepness=0.015)
-    S_channel = np.uint8(gaussian_filter(S_channel.astype(np.float32), sigma=1.1))"""
-    
+    """
+    Main rendering function. Assembles H, S, V channels from the data,
+    converts to RGB in float space, saves as 16-bit TIFF, and shows an 8-bit
+    preview window.
+
+    Channel assignments:
+      H = base_hue_calculation_from_diff(smoothed f220 - f090)
+      S = tone_curve_s(smoothed f090)
+      V = tone_curve_log(f150) with a piecewise brightness boost profile
+          that applies 1.9x lift to low-signal CMB regions (< 200 µK)
+    """
+
     diff_smooth = gaussian_filter((map_220 - map_090).astype(np.float32), sigma=1.1)
     H_channel = base_hue_calculation_from_diff(diff_smooth)
 
@@ -152,13 +200,6 @@ def hsv_processing():
 
     # Calculate Value (Brightness)
     v_raw = tone_curve_log(map_150).astype(np.float32)
-    
-    """#red_mask  = (H_channel < 30) | (H_channel > 220)
-    blue_mask = (H_channel > 25700) & (H_channel < 46340)  # 100/255 * 65535 and 180/255 * 65535
-    v_boosted = v_raw.copy()
-    #v_boosted[red_mask]  = np.clip(v_raw[red_mask]  * 1.5, 0, MAX_VAL)
-    v_boosted[blue_mask] = np.clip(v_raw[blue_mask] * 1.9, 0, MAX_VAL)
-    V_channel = np.uint16(v_boosted)"""
 
     # Pure CMB (< 200 µK) gets the full 1.9x boost
     # Lower-density gas (200 µK to 500 µK) smoothly tapers from 1.9x down to 1.0x
@@ -178,7 +219,6 @@ def hsv_processing():
     V_norm = V_channel.astype(np.float32) / MAX_VAL
 
     # Convert HSV to RGB in float space
-    from matplotlib.colors import hsv_to_rgb
     hsv_float = np.stack([H_norm, S_norm, V_norm], axis=-1)
     rgb_float = hsv_to_rgb(hsv_float)
 
@@ -195,6 +235,16 @@ hsv_processing()
 
 
 def scatter_3D_colored(num_points=10000):
+    """
+    Diagnostic 3D scatter plot of the three frequency bands in physical units,
+    with each point colored by its final rendered RGB value from the HSV pipeline.
+    Randomly subsamples the full map to num_points to reduce lag.
+    Axis limits are clamped to [-500, 3000] µK to exclude extreme point source outliers.
+
+    Args:
+        num_points: Number of pixels to randomly sample for the scatter plot
+    """
+
     from matplotlib.colors import hsv_to_rgb
     plt.close('all')
 
@@ -262,6 +312,10 @@ def scatter_3D_colored(num_points=10000):
 
 
 def histogram_analysis():
+    """
+    Function plotting log-scale histograms of the H, S, and V
+    channels across the full map in 16-bit units.
+    """
     plt.close('all')
 
     # 1. Replicate exact 16-bit channel processing from your new script
@@ -313,6 +367,14 @@ def histogram_analysis():
 
 
 def plot_transfer_curves():
+    """
+    Diagnostic 2x3 grid showing the mathematical transfer curves alongside
+    grayscale maps of each computed channel.
+
+    Top row:    Grayscale images of H, S, and V channel maps with colorbars
+    Bottom row: 1D transfer curve plots for hue (vs f220-f090 difference),
+                saturation (vs f090 intensity), and value (vs f150 intensity)
+    """
     plt.close('all')
 
     # 1. Generate clean range profiles for the X-axes
