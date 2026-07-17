@@ -3,6 +3,10 @@ This pipeline takes multi-frequency astronomical data maps (90 GHz, 150 GHz, and
 
 It uses a custom piecewise curve to scale the numbers so that faint background details stay visible without letting bright stars or the galactic center blow out into solid white blocks.
 
+**Developed by:** Talen Sun, Mathew Madhavacheril, and Josh Borrow
+
+---
+
 ## Script Files
 1. `data_extraction.py`: Runs first to open the huge full-sky FITS files and includes the option to downsample to 1/4 size to avoid lag. Saves as fast loading NumPy `.npy` array. Every pixel value in the raw arrays are measured in micro-Kelvin (μK). 
 2. `straight_rgb.py`: **[FINAL]** Smooths out noise, scales the data through our custom log curve, and directly maps the 90, 150, and 220 GHz bands into a high-detail RGB image.
